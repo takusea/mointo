@@ -249,6 +249,10 @@ export class CoreService {
 		return this.enqueue((core) => core.export_project(), false, signal);
 	}
 
+	exportAup2(signal?: AbortSignal) {
+		return this.enqueue((core) => core.export_aup2(), false, signal);
+	}
+
 	getClips() {
 		return this.enqueue(
 			(core) => (core.get_clips() as ClipMetadata[] | undefined) ?? [],

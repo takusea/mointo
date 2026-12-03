@@ -42,9 +42,19 @@ export const useProjectExport = () => {
 		if (signal == null) return;
 		ioProgress.setProgress({
 			completed: 0,
-			total: settings.endFrame - settings.startFrame + 1,
+			total: format === "aup2" ? 1 : settings.endFrame - settings.startFrame + 1,
 		});
 		try {
+			if (format === "aup2") {
+				const data = await core.exportAup2(signal);
+				throwIfIoCancelled(signal);
+				ioProgress.setCancelable(false);
+				await writeSavedBlob(
+					destination,
+					new Blob([data.buffer as ArrayBuffer], { type: "application/zip" }),
+				);
+				return;
+			}
 			const blob = await exportProject(
 				settings,
 				playback.renderFrame,

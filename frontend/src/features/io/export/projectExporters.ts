@@ -400,6 +400,13 @@ const encodeMp4: ProjectExporter["encode"] = async (
 
 export const projectExporters = [
 	{
+		format: "aup2",
+		extension: "zip",
+		mimeType: "application/zip",
+		labelKey: "dialog.projectExport.aup2",
+		encode: async () => new Blob(),
+	},
+	{
 		format: "gif",
 		extension: "gif",
 		mimeType: "image/gif",

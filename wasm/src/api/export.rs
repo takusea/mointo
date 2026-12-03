@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::io::{Cursor, Read, Write};
 
 use wasm_bindgen::prelude::wasm_bindgen;
@@ -19,6 +19,113 @@ struct OrderedCompositionManifest<'a> {
 
 #[wasm_bindgen]
 impl MointoCore {
+    pub fn export_aup2(&self) -> Result<Vec<u8>, wasm_bindgen::JsValue> {
+        let project = self
+            .project
+            .as_ref()
+            .ok_or_else(|| js_error("No project is open"))?;
+        let composition = project.composition();
+        let settings = &composition.settings;
+        let mut archive = ZipWriter::new(Cursor::new(Vec::new()));
+        let options = SimpleFileOptions::default();
+        archive.add_directory("assets/", options).map_err(js_error)?;
+        let mut written_assets = HashSet::new();
+        let mut manifest = format!(
+            "[project]\r\nfile=project.aup2\r\ndisplay.scene=0\r\n\r\n[scene.0]\r\nscene=0\r\nname=Root\r\nvideo.width={}\r\nvideo.height={}\r\nvideo.rate={}\r\nvideo.scale=1\r\naudio.rate=48000\r\ncursor.frame={}\r\ndisplay.frame={}\r\ndisplay.layer=0\r\ndisplay.zoom=10000\r\ndisplay.order=0\r\ndisplay.camera=\r\n",
+            settings.width, settings.height, settings.frame_rate, settings.start_frame, settings.start_frame
+        );
+        for (index, clip) in composition.clips.iter().enumerate() {
+            if matches!(&clip.content, crate::app::clip::ClipContent::Group { .. }) {
+                continue;
+            }
+            let layer = composition.layers.iter().position(|item| item.id == clip.metadata.layer_id).unwrap_or(0);
+            let end = clip.metadata.start.saturating_add(clip.metadata.duration.saturating_sub(1));
+            let animated_properties = ["position", "rotation", "scale", "anchor", "opacity"];
+            let mut keyframe_frames = vec![clip.metadata.start, end];
+            if clip.is_image() {
+                keyframe_frames.extend(
+                    clip.keyframes
+                        .iter()
+                        .filter(|key| {
+                            animated_properties.contains(&key.property.as_str())
+                                && !key.preview
+                                && key.frame >= clip.metadata.start
+                                && key.frame <= end
+                        })
+                        .map(|key| key.frame),
+                );
+            }
+            keyframe_frames.sort_unstable();
+            keyframe_frames.dedup();
+            let frame_list = keyframe_frames
+                .iter()
+                .map(u32::to_string)
+                .collect::<Vec<_>>()
+                .join(",");
+            let object_name = aup2_object_name(&clip.metadata.name);
+            manifest.push_str(&format!(
+                "\r\n[{index}]\r\nlayer={layer}\r\nframe={frame_list}\r\nname={object_name}\r\n",
+            ));
+            match &clip.content {
+                crate::app::clip::ClipContent::Group { .. } => unreachable!(),
+                crate::app::clip::ClipContent::Image { asset_id, .. } => {
+                    let asset = composition.assets.get(asset_id).ok_or_else(|| js_error(format!("Clip references missing asset {asset_id}")))?;
+                    let Asset::Image(image) = asset else { return Err(js_error("Image clip references non-image asset")); };
+                    if written_assets.insert(*asset_id) {
+                        archive.start_file(format!("assets/{asset_id}.png"), options).map_err(js_error)?;
+                        let mut encoder = png::Encoder::new(&mut archive, image.width, image.height);
+                        encoder.set_color(png::ColorType::Rgba);
+                        encoder.set_depth(png::BitDepth::Eight);
+                        let mut writer = encoder.write_header().map_err(js_error)?;
+                        writer.write_image_data(&image.data).map_err(js_error)?;
+                    }
+                    let x_value = aup2_scalar_parameter(clip, "position", &keyframe_frames, 0, settings.width, settings.height);
+                    let y_value = aup2_scalar_parameter(clip, "position", &keyframe_frames, 1, settings.width, settings.height);
+                    let rotation_value = aup2_scalar_parameter(clip, "rotation", &keyframe_frames, 0, settings.width, settings.height);
+                    let anchor_x = aup2_scalar_parameter(
+                        clip,
+                        "anchor",
+                        &keyframe_frames,
+                        0,
+                        settings.width,
+                        settings.height,
+                    );
+                    let anchor_y = aup2_scalar_parameter(
+                        clip,
+                        "anchor",
+                        &keyframe_frames,
+                        1,
+                        settings.width,
+                        settings.height,
+                    );
+                    let scale_x = aup2_scalar_parameter(clip, "scale", &keyframe_frames, 0, settings.width, settings.height);
+                    let scale_y = aup2_scalar_parameter(clip, "scale", &keyframe_frames, 1, settings.width, settings.height);
+                    let rotate_x = aup2_flip_parameter(clip, &keyframe_frames, 1);
+                    let rotate_y = aup2_flip_parameter(clip, &keyframe_frames, 0);
+                    let opacity_value = aup2_opacity_parameter(clip, &keyframe_frames);
+                    manifest.push_str(&format!(
+                        "[{index}.0]\r\neffect.name=画像ファイル\r\nファイル=assets/{asset_id}.png\r\n表示番号=0\r\n連番ファイル=0\r\n\r\n[{index}.1]\r\neffect.name=標準描画\r\nX={x_value}\r\nY={y_value}\r\nZ=0.00\r\n中心X={anchor_x}\r\n中心Y={anchor_y}\r\n中心Z=0.00\r\nX軸回転={rotate_x}\r\nY軸回転={rotate_y}\r\nZ軸回転={rotation_value}\r\n拡大率=100.000\r\n縦横比=0.000\r\n透明度={opacity_value}\r\n合成モード=通常\r\n\r\n[{index}.2]\r\neffect.name=リサイズ\r\n拡大率=100.000\r\nX={scale_x}\r\nY={scale_y}\r\n補間なし=0\r\nピクセル数でサイズ指定=0\r\n",
+                    ));
+                }
+                crate::app::clip::ClipContent::Audio { asset_id, start_frame } => {
+                    let asset = composition.assets.get(asset_id).ok_or_else(|| js_error(format!("Clip references missing asset {asset_id}")))?;
+                    let Asset::Audio(data) = asset else { return Err(js_error("Audio clip references non-audio asset")); };
+                    if data.is_empty() { return Err(js_error(format!("Audio asset {asset_id} is empty"))); }
+                    if written_assets.insert(*asset_id) {
+                        archive.start_file(format!("assets/{asset_id}.wav"), options).map_err(js_error)?;
+                        archive.write_all(data).map_err(js_error)?;
+                    }
+                    let source_start = *start_frame as f64 / settings.frame_rate as f64;
+                    let source_end = source_start + clip.metadata.duration as f64 / settings.frame_rate as f64;
+                    manifest.push_str(&format!("[{index}.0]\r\neffect.name=音声ファイル\r\n再生位置={source_start:.3},{source_end:.3},再生範囲,0\r\n再生速度=100.00\r\nファイル=assets/{asset_id}.wav\r\nループ再生=0\r\n\r\n[{index}.1]\r\neffect.name=音声再生\r\n音量=100.00\r\n左右=0.00\r\n"));
+                }
+            }
+        }
+        archive.start_file("project.aup2", options).map_err(js_error)?;
+        archive.write_all(manifest.as_bytes()).map_err(js_error)?;
+        Ok(archive.finish().map_err(js_error)?.into_inner())
+    }
+
     pub fn export_project(&self) -> Result<Vec<u8>, wasm_bindgen::JsValue> {
         let project = self
             .project
@@ -359,6 +466,158 @@ impl MointoCore {
         self.gpu_renderer = None;
         Ok(())
     }
+}
+
+fn aup2_property_is_animated(clip: &crate::app::clip::Clip, property: &str) -> bool {
+    let end = clip.metadata.start.saturating_add(clip.metadata.duration.saturating_sub(1));
+    clip.keyframes.iter().any(|key| {
+        key.property == property
+            && !key.preview
+            && key.frame >= clip.metadata.start
+            && key.frame <= end
+    })
+}
+
+fn aup2_scalar_at(clip: &crate::app::clip::Clip, property: &str, frame: u32) -> f32 {
+    use crate::app::clip::ClipKeyframeValue;
+
+    let base = match property {
+        "rotation" => clip.transform.rotation,
+        "opacity" => clip.image_opacity().unwrap_or(1.0),
+        _ => 0.0,
+    };
+    let mut keys: Vec<_> = clip
+        .keyframes
+        .iter()
+        .filter(|key| key.property == property && !key.preview)
+        .collect();
+    keys.sort_by_key(|key| key.frame);
+    let value = |key: &crate::app::clip::ClipKeyframe| match &key.value {
+        ClipKeyframeValue::Scalar(value) => *value,
+        ClipKeyframeValue::Pair((value, _)) => *value,
+    };
+    let before = keys.iter().rev().find(|key| key.frame <= frame).copied();
+    let after = keys.iter().find(|key| key.frame >= frame).copied();
+    let result = match (before, after) {
+        (Some(a), Some(b)) if a.frame != b.frame => {
+            let t = (frame - a.frame) as f32 / (b.frame - a.frame) as f32;
+            value(a) + (value(b) - value(a)) * t
+        }
+        (Some(key), _) | (_, Some(key)) => value(key),
+        _ => base,
+    };
+    if property == "opacity" {
+        result.clamp(0.0, 1.0)
+    } else {
+        result
+    }
+}
+
+fn aup2_pair_at(clip: &crate::app::clip::Clip, property: &str, frame: u32) -> (f32, f32) {
+    use crate::app::clip::ClipKeyframeValue;
+
+    let base = match property {
+        "position" => clip.transform.position,
+        "scale" => clip.transform.scale,
+        "anchor" => clip.transform.anchor,
+        _ => (0.0, 0.0),
+    };
+    let mut keys: Vec<_> = clip
+        .keyframes
+        .iter()
+        .filter(|key| key.property == property && !key.preview)
+        .collect();
+    keys.sort_by_key(|key| key.frame);
+    let value = |key: &crate::app::clip::ClipKeyframe| match &key.value {
+        ClipKeyframeValue::Scalar(value) => (*value, *value),
+        ClipKeyframeValue::Pair(value) => *value,
+    };
+    let before = keys.iter().rev().find(|key| key.frame <= frame).copied();
+    let after = keys.iter().find(|key| key.frame >= frame).copied();
+    match (before, after) {
+        (Some(a), Some(b)) if a.frame != b.frame => {
+            let t = (frame - a.frame) as f32 / (b.frame - a.frame) as f32;
+            let (ax, ay) = value(a);
+            let (bx, by) = value(b);
+            (ax + (bx - ax) * t, ay + (by - ay) * t)
+        }
+        (Some(key), _) | (_, Some(key)) => value(key),
+        _ => base,
+    }
+}
+
+fn aup2_parameter(
+    clip: &crate::app::clip::Clip,
+    property: &str,
+    frames: &[u32],
+    mut value_at: impl FnMut(u32) -> f32,
+) -> String {
+    if aup2_property_is_animated(clip, property) {
+        let values = frames
+            .iter()
+            .map(|frame| format!("{:.2}", value_at(*frame)))
+            .collect::<Vec<_>>()
+            .join(",");
+        format!("{values},直線移動,0")
+    } else {
+        format!("{:.2}", value_at(clip.metadata.start))
+    }
+}
+
+fn aup2_scalar_parameter(
+    clip: &crate::app::clip::Clip,
+    property: &str,
+    frames: &[u32],
+    axis: usize,
+    width: u32,
+    height: u32,
+) -> String {
+    aup2_parameter(clip, property, frames, |frame| {
+        if matches!(property, "position" | "scale" | "anchor") {
+            let pair = aup2_pair_at(clip, property, frame);
+            let value = if axis == 0 { pair.0 } else { pair.1 };
+            match property {
+                "scale" => value.abs() * 100.0,
+                "anchor" => {
+                    let dimension = (if axis == 0 {
+                        width
+                    } else {
+                        height
+                    }) as f32;
+                    (value - 0.5) * dimension
+                }
+                _ => value,
+            }
+        } else {
+            aup2_scalar_at(clip, property, frame)
+        }
+    })
+}
+
+fn aup2_flip_parameter(
+    clip: &crate::app::clip::Clip,
+    frames: &[u32],
+    axis: usize,
+) -> String {
+    aup2_parameter(clip, "scale", frames, |frame| {
+        let scale = aup2_pair_at(clip, "scale", frame);
+        let value = if axis == 0 { scale.0 } else { scale.1 };
+        if value < 0.0 { 180.0 } else { 0.0 }
+    })
+}
+
+fn aup2_opacity_parameter(clip: &crate::app::clip::Clip, frames: &[u32]) -> String {
+    aup2_parameter(clip, "opacity", frames, |frame| {
+        (1.0 - aup2_scalar_at(clip, "opacity", frame)) * 100.0
+    })
+}
+
+fn aup2_object_name(name: &str) -> String {
+    name.chars()
+        .map(|character| if character.is_control() { ' ' } else { character })
+        .collect::<String>()
+        .trim()
+        .to_string()
 }
 
 fn composition_manifest_name(name: &str) -> String {
