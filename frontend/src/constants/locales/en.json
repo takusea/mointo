@@ -176,6 +176,7 @@
 	"inspector.clip.height": "Height",
 	"inspector.clip.hide": "Hide",
 	"inspector.clip.keyframes": "Keyframes",
+	"inspector.clip.easing": "Easing",
 	"inspector.clip.length": "Length",
 	"inspector.clip.lock": "Lock",
 	"inspector.clip.lockAlpha": "Lock Alpha",

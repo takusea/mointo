@@ -34,38 +34,14 @@ impl MointoCore {
             "[project]\r\nfile=project.aup2\r\ndisplay.scene=0\r\n\r\n[scene.0]\r\nscene=0\r\nname=Root\r\nvideo.width={}\r\nvideo.height={}\r\nvideo.rate={}\r\nvideo.scale=1\r\naudio.rate=48000\r\ncursor.frame={}\r\ndisplay.frame={}\r\ndisplay.layer=0\r\ndisplay.zoom=10000\r\ndisplay.order=0\r\ndisplay.camera=\r\n",
             settings.width, settings.height, settings.frame_rate, settings.start_frame, settings.start_frame
         );
-        for (index, clip) in composition.clips.iter().enumerate() {
+        let mut object_index = 0;
+        for clip in &composition.clips {
             if matches!(&clip.content, crate::app::clip::ClipContent::Group { .. }) {
                 continue;
             }
             let layer = composition.layers.iter().position(|item| item.id == clip.metadata.layer_id).unwrap_or(0);
             let end = clip.metadata.start.saturating_add(clip.metadata.duration.saturating_sub(1));
-            let animated_properties = ["position", "rotation", "scale", "anchor", "opacity"];
-            let mut keyframe_frames = vec![clip.metadata.start, end];
-            if clip.is_image() {
-                keyframe_frames.extend(
-                    clip.keyframes
-                        .iter()
-                        .filter(|key| {
-                            animated_properties.contains(&key.property.as_str())
-                                && !key.preview
-                                && key.frame >= clip.metadata.start
-                                && key.frame <= end
-                        })
-                        .map(|key| key.frame),
-                );
-            }
-            keyframe_frames.sort_unstable();
-            keyframe_frames.dedup();
-            let frame_list = keyframe_frames
-                .iter()
-                .map(u32::to_string)
-                .collect::<Vec<_>>()
-                .join(",");
             let object_name = aup2_object_name(&clip.metadata.name);
-            manifest.push_str(&format!(
-                "\r\n[{index}]\r\nlayer={layer}\r\nframe={frame_list}\r\nname={object_name}\r\n",
-            ));
             match &clip.content {
                 crate::app::clip::ClipContent::Group { .. } => unreachable!(),
                 crate::app::clip::ClipContent::Image { asset_id, .. } => {
@@ -79,35 +55,66 @@ impl MointoCore {
                         let mut writer = encoder.write_header().map_err(js_error)?;
                         writer.write_image_data(&image.data).map_err(js_error)?;
                     }
-                    let x_value = aup2_scalar_parameter(clip, "position", &keyframe_frames, 0, settings.width, settings.height);
-                    let y_value = aup2_scalar_parameter(clip, "position", &keyframe_frames, 1, settings.width, settings.height);
-                    let rotation_value = aup2_scalar_parameter(clip, "rotation", &keyframe_frames, 0, settings.width, settings.height);
-                    let anchor_x = aup2_scalar_parameter(
-                        clip,
-                        "anchor",
-                        &keyframe_frames,
-                        0,
-                        settings.width,
-                        settings.height,
+                    let mut segment_starts = vec![clip.metadata.start];
+                    segment_starts.extend(
+                        clip.keyframes
+                            .iter()
+                            .filter(|key| {
+                                !key.preview
+                                    && key.frame > clip.metadata.start
+                                    && key.frame <= end
+                                    && matches!(
+                                        key.property.as_str(),
+                                        "position" | "rotation" | "scale" | "anchor" | "opacity"
+                                    )
+                            })
+                            .map(|key| key.frame),
                     );
-                    let anchor_y = aup2_scalar_parameter(
-                        clip,
-                        "anchor",
-                        &keyframe_frames,
-                        1,
-                        settings.width,
-                        settings.height,
-                    );
-                    let scale_x = aup2_scalar_parameter(clip, "scale", &keyframe_frames, 0, settings.width, settings.height);
-                    let scale_y = aup2_scalar_parameter(clip, "scale", &keyframe_frames, 1, settings.width, settings.height);
-                    let rotate_x = aup2_flip_parameter(clip, &keyframe_frames, 1);
-                    let rotate_y = aup2_flip_parameter(clip, &keyframe_frames, 0);
-                    let opacity_value = aup2_opacity_parameter(clip, &keyframe_frames);
-                    manifest.push_str(&format!(
-                        "[{index}.0]\r\neffect.name=画像ファイル\r\nファイル=assets/{asset_id}.png\r\n表示番号=0\r\n連番ファイル=0\r\n\r\n[{index}.1]\r\neffect.name=標準描画\r\nX={x_value}\r\nY={y_value}\r\nZ=0.00\r\n中心X={anchor_x}\r\n中心Y={anchor_y}\r\n中心Z=0.00\r\nX軸回転={rotate_x}\r\nY軸回転={rotate_y}\r\nZ軸回転={rotation_value}\r\n拡大率=100.000\r\n縦横比=0.000\r\n透明度={opacity_value}\r\n合成モード=通常\r\n\r\n[{index}.2]\r\neffect.name=リサイズ\r\n拡大率=100.000\r\nX={scale_x}\r\nY={scale_y}\r\n補間なし=0\r\nピクセル数でサイズ指定=0\r\n",
-                    ));
+                    segment_starts.sort_unstable();
+                    segment_starts.dedup();
+
+                    for (segment_index, segment_start) in segment_starts.iter().copied().enumerate() {
+                        let segment_end = segment_starts
+                            .get(segment_index + 1)
+                            .map_or(end, |next| next.saturating_sub(1));
+                        let frames = if segment_start == segment_end {
+                            vec![segment_start]
+                        } else {
+                            vec![segment_start, segment_end]
+                        };
+                        let frame_list = frames.iter().map(u32::to_string).collect::<Vec<_>>().join(",");
+                        let index = object_index;
+                        object_index += 1;
+                        manifest.push_str(&format!(
+                            "\r\n[{index}]\r\nlayer={layer}\r\nframe={frame_list}\r\nname={object_name}\r\n",
+                        ));
+                        let position_easing = aup2_easing_for_interval(clip, "position", segment_start, segment_end);
+                        let rotation_easing = aup2_easing_for_interval(clip, "rotation", segment_start, segment_end);
+                        let scale_easing = aup2_easing_for_interval(clip, "scale", segment_start, segment_end);
+                        let anchor_easing = aup2_easing_for_interval(clip, "anchor", segment_start, segment_end);
+                        let opacity_easing = aup2_easing_for_interval(clip, "opacity", segment_start, segment_end);
+                        let x_value = aup2_scalar_parameter(clip, "position", &frames, 0, settings.width, settings.height, position_easing);
+                        let y_value = aup2_scalar_parameter(clip, "position", &frames, 1, settings.width, settings.height, position_easing);
+                        let rotation_value = aup2_scalar_parameter(clip, "rotation", &frames, 0, settings.width, settings.height, rotation_easing);
+                        let anchor_x = aup2_scalar_parameter(clip, "anchor", &frames, 0, settings.width, settings.height, anchor_easing);
+                        let anchor_y = aup2_scalar_parameter(clip, "anchor", &frames, 1, settings.width, settings.height, anchor_easing);
+                        let scale_x = aup2_scalar_parameter(clip, "scale", &frames, 0, settings.width, settings.height, scale_easing);
+                        let scale_y = aup2_scalar_parameter(clip, "scale", &frames, 1, settings.width, settings.height, scale_easing);
+                        let rotate_x = aup2_flip_parameter(clip, &frames, 1, scale_easing);
+                        let rotate_y = aup2_flip_parameter(clip, &frames, 0, scale_easing);
+                        let opacity_value = aup2_opacity_parameter(clip, &frames, opacity_easing);
+                        manifest.push_str(&format!(
+                            "[{index}.0]\r\neffect.name=画像ファイル\r\nファイル=assets/{asset_id}.png\r\n表示番号=0\r\n連番ファイル=0\r\n\r\n[{index}.1]\r\neffect.name=標準描画\r\nX={x_value}\r\nY={y_value}\r\nZ=0.00\r\n中心X={anchor_x}\r\n中心Y={anchor_y}\r\n中心Z=0.00\r\nX軸回転={rotate_x}\r\nY軸回転={rotate_y}\r\nZ軸回転={rotation_value}\r\n拡大率=100.000\r\n縦横比=0.000\r\n透明度={opacity_value}\r\n合成モード=通常\r\n\r\n[{index}.2]\r\neffect.name=リサイズ\r\n拡大率=100.000\r\nX={scale_x}\r\nY={scale_y}\r\n補間なし=0\r\nピクセル数でサイズ指定=0\r\n",
+                        ));
+                    }
                 }
                 crate::app::clip::ClipContent::Audio { asset_id, start_frame } => {
+                    let index = object_index;
+                    object_index += 1;
+                    let frame_list = format!("{},{}", clip.metadata.start, end);
+                    manifest.push_str(&format!(
+                        "\r\n[{index}]\r\nlayer={layer}\r\nframe={frame_list}\r\nname={object_name}\r\n",
+                    ));
                     let asset = composition.assets.get(asset_id).ok_or_else(|| js_error(format!("Clip references missing asset {asset_id}")))?;
                     let Asset::Audio(data) = asset else { return Err(js_error("Audio clip references non-audio asset")); };
                     if data.is_empty() { return Err(js_error(format!("Audio asset {asset_id} is empty"))); }
@@ -500,7 +507,7 @@ fn aup2_scalar_at(clip: &crate::app::clip::Clip, property: &str, frame: u32) -> 
     let after = keys.iter().find(|key| key.frame >= frame).copied();
     let result = match (before, after) {
         (Some(a), Some(b)) if a.frame != b.frame => {
-            let t = (frame - a.frame) as f32 / (b.frame - a.frame) as f32;
+            let t = crate::app::clip::ease((frame - a.frame) as f32 / (b.frame - a.frame) as f32, a.easing);
             value(a) + (value(b) - value(a)) * t
         }
         (Some(key), _) | (_, Some(key)) => value(key),
@@ -536,7 +543,7 @@ fn aup2_pair_at(clip: &crate::app::clip::Clip, property: &str, frame: u32) -> (f
     let after = keys.iter().find(|key| key.frame >= frame).copied();
     match (before, after) {
         (Some(a), Some(b)) if a.frame != b.frame => {
-            let t = (frame - a.frame) as f32 / (b.frame - a.frame) as f32;
+            let t = crate::app::clip::ease((frame - a.frame) as f32 / (b.frame - a.frame) as f32, a.easing);
             let (ax, ay) = value(a);
             let (bx, by) = value(b);
             (ax + (bx - ax) * t, ay + (by - ay) * t)
@@ -546,10 +553,119 @@ fn aup2_pair_at(clip: &crate::app::clip::Clip, property: &str, frame: u32) -> (f
     }
 }
 
+fn aup2_easing_for_interval(
+    clip: &crate::app::clip::Clip,
+    property: &str,
+    start_frame: u32,
+    end_frame: u32,
+) -> Option<[f32; 4]> {
+    if start_frame >= end_frame {
+        return None;
+    }
+
+    let mut keys: Vec<_> = clip
+        .keyframes
+        .iter()
+        .filter(|key| key.property == property && !key.preview)
+        .collect();
+    keys.sort_by_key(|key| key.frame);
+    let before = keys.iter().rev().find(|key| key.frame <= start_frame)?;
+    let after = keys.iter().find(|key| key.frame > start_frame)?;
+    let [x1, y1, x2, y2] = before.easing?;
+    if [x1, y1, x2, y2] == [0.0, 0.0, 1.0, 1.0] {
+        return None;
+    }
+
+    let duration = (after.frame - before.frame) as f64;
+    let t0 = (start_frame - before.frame) as f64 / duration;
+    let t1 = (end_frame - before.frame) as f64 / duration;
+    if t0 >= t1 || t1 > 1.0 {
+        return None;
+    }
+
+    let controls = [
+        (0.0, 0.0),
+        (x1 as f64, y1 as f64),
+        (x2 as f64, y2 as f64),
+        (1.0, 1.0),
+    ];
+    let u0 = aup2_bezier_parameter_for_x(controls, t0);
+    let u1 = aup2_bezier_parameter_for_x(controls, t1);
+    let p0 = aup2_bezier_point(controls, u0);
+    let p3 = aup2_bezier_point(controls, u1);
+    let p0_tangent = aup2_bezier_tangent(controls, u0);
+    let p3_tangent = aup2_bezier_tangent(controls, u1);
+    let parameter_span = u1 - u0;
+    let p1 = (
+        p0.0 + p0_tangent.0 * parameter_span / 3.0,
+        p0.1 + p0_tangent.1 * parameter_span / 3.0,
+    );
+    let p2 = (
+        p3.0 - p3_tangent.0 * parameter_span / 3.0,
+        p3.1 - p3_tangent.1 * parameter_span / 3.0,
+    );
+    let x_span = p3.0 - p0.0;
+    let y_span = p3.1 - p0.1;
+    if x_span.abs() < f64::EPSILON || y_span.abs() < f64::EPSILON {
+        return None;
+    }
+
+    // AUP2 time-control uses value on X and time on Y. Swap the mointo
+    // time/value controls; handles on the ending node point back from (1, 1).
+    Some([
+        ((p1.1 - p0.1) / y_span) as f32,
+        ((p1.0 - p0.0) / x_span) as f32,
+        ((p3.1 - p2.1) / y_span) as f32,
+        ((p3.0 - p2.0) / x_span) as f32,
+    ])
+}
+
+fn aup2_bezier_point(controls: [(f64, f64); 4], t: f64) -> (f64, f64) {
+    let inverse = 1.0 - t;
+    let a = inverse * inverse * inverse;
+    let b = 3.0 * inverse * inverse * t;
+    let c = 3.0 * inverse * t * t;
+    let d = t * t * t;
+    (
+        a * controls[0].0 + b * controls[1].0 + c * controls[2].0 + d * controls[3].0,
+        a * controls[0].1 + b * controls[1].1 + c * controls[2].1 + d * controls[3].1,
+    )
+}
+
+fn aup2_bezier_tangent(controls: [(f64, f64); 4], t: f64) -> (f64, f64) {
+    let inverse = 1.0 - t;
+    let a = 3.0 * inverse * inverse;
+    let b = 6.0 * inverse * t;
+    let c = 3.0 * t * t;
+    (
+        a * (controls[1].0 - controls[0].0)
+            + b * (controls[2].0 - controls[1].0)
+            + c * (controls[3].0 - controls[2].0),
+        a * (controls[1].1 - controls[0].1)
+            + b * (controls[2].1 - controls[1].1)
+            + c * (controls[3].1 - controls[2].1),
+    )
+}
+
+fn aup2_bezier_parameter_for_x(controls: [(f64, f64); 4], x: f64) -> f64 {
+    let mut low = 0.0;
+    let mut high = 1.0;
+    for _ in 0..32 {
+        let middle = (low + high) / 2.0;
+        if aup2_bezier_point(controls, middle).0 < x {
+            low = middle;
+        } else {
+            high = middle;
+        }
+    }
+    (low + high) / 2.0
+}
+
 fn aup2_parameter(
     clip: &crate::app::clip::Clip,
     property: &str,
     frames: &[u32],
+    easing: Option<[f32; 4]>,
     mut value_at: impl FnMut(u32) -> f32,
 ) -> String {
     if aup2_property_is_animated(clip, property) {
@@ -558,7 +674,13 @@ fn aup2_parameter(
             .map(|frame| format!("{:.2}", value_at(*frame)))
             .collect::<Vec<_>>()
             .join(",");
-        format!("{values},直線移動,0")
+        if frames.len() < 2 {
+            values
+        } else if let Some([start_x, start_y, end_x, end_y]) = easing {
+            format!("{values},直線移動(時間制御),0|{start_x:.6},{start_y:.6},{end_x:.6},{end_y:.6}")
+        } else {
+            format!("{values},直線移動,0")
+        }
     } else {
         format!("{:.2}", value_at(clip.metadata.start))
     }
@@ -571,8 +693,9 @@ fn aup2_scalar_parameter(
     axis: usize,
     width: u32,
     height: u32,
+    easing: Option<[f32; 4]>,
 ) -> String {
-    aup2_parameter(clip, property, frames, |frame| {
+    aup2_parameter(clip, property, frames, easing, |frame| {
         if matches!(property, "position" | "scale" | "anchor") {
             let pair = aup2_pair_at(clip, property, frame);
             let value = if axis == 0 { pair.0 } else { pair.1 };
@@ -598,16 +721,21 @@ fn aup2_flip_parameter(
     clip: &crate::app::clip::Clip,
     frames: &[u32],
     axis: usize,
+    easing: Option<[f32; 4]>,
 ) -> String {
-    aup2_parameter(clip, "scale", frames, |frame| {
+    aup2_parameter(clip, "scale", frames, easing, |frame| {
         let scale = aup2_pair_at(clip, "scale", frame);
         let value = if axis == 0 { scale.0 } else { scale.1 };
         if value < 0.0 { 180.0 } else { 0.0 }
     })
 }
 
-fn aup2_opacity_parameter(clip: &crate::app::clip::Clip, frames: &[u32]) -> String {
-    aup2_parameter(clip, "opacity", frames, |frame| {
+fn aup2_opacity_parameter(
+    clip: &crate::app::clip::Clip,
+    frames: &[u32],
+    easing: Option<[f32; 4]>,
+) -> String {
+    aup2_parameter(clip, "opacity", frames, easing, |frame| {
         (1.0 - aup2_scalar_at(clip, "opacity", frame)) * 100.0
     })
 }

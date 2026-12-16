@@ -352,6 +352,7 @@ const InspectorLayout = () => {
 								}}
 								currentFrame={playback.currentFrame}
 								keyframes={selectedKeys}
+								onKeyframeEasingChange={(frame, property, curve) => void core.setClipKeyframeEasing(selectedClip.id, frame, property, curve)}
 								onKeyframeToggle={(property, value) => {
 									if (
 										selectedKeys.some(

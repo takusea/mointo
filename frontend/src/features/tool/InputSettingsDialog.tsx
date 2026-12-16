@@ -1,5 +1,6 @@
 import { useState } from "react";
 import Card from "~/components/Card";
+import CurveEditor from "~/components/CurveEditor";
 import Dialog from "~/components/Dialog";
 import LabeledControl from "~/components/LabeledControl";
 import Slider from "~/components/Slider";
@@ -132,50 +133,16 @@ const InputSettingsDialog = (props: Props) => {
 							{t("dialog.input.curveDescription")}
 						</p>
 						<Card size="small">
-							<svg
-								viewBox={`0 0 ${CURVE_VIEWBOX} ${CURVE_VIEWBOX}`}
-								role="img"
-								aria-label={t("dialog.input.pressureCurve")}
-								className="aspect-square w-full touch-none overflow-visible"
-								onPointerDown={addPoint}
+							<CurveEditor
+								size={CURVE_VIEWBOX}
+								ariaLabel={t("dialog.input.pressureCurve")}
+								points={tool.pressureCurve}
+								path={getPressureCurvePath(tool.pressureCurve, CURVE_VIEWBOX)}
+								onCanvasPointerDown={addPoint}
 								onPointerMove={updatePoint}
-								onPointerUp={() => setDraggingPoint(null)}
-								onPointerCancel={() => setDraggingPoint(null)}
-							>
-								<path
-									d={`M 0 ${CURVE_VIEWBOX} L ${CURVE_VIEWBOX} 0`}
-									fill="none"
-									stroke="currentColor"
-									strokeOpacity=".25"
-									strokeDasharray="2 2"
-								/>
-								<path
-									d={getPressureCurvePath(tool.pressureCurve, CURVE_VIEWBOX)}
-									fill="none"
-									stroke="currentColor"
-									strokeWidth="1.5"
-								/>
-								{tool.pressureCurve.map(([x, y], index) => (
-									<circle
-										key={x}
-										cx={x * CURVE_VIEWBOX}
-										cy={(1 - y) * CURVE_VIEWBOX}
-										r="3"
-										data-interactive={
-											index === 0 || index === tool.pressureCurve.length - 1
-										}
-										className="cursor-grab touch-none fill-foreground-muted stroke-foreground data-interactive:fill-primary"
-										strokeWidth="1"
-										onPointerDown={(pointerEvent) => {
-											pointerEvent.stopPropagation();
-											pointerEvent.currentTarget.ownerSVGElement?.setPointerCapture(
-												pointerEvent.pointerId,
-											);
-											setDraggingPoint(index);
-										}}
-									/>
-								))}
-							</svg>
+								onInteractionEnd={() => setDraggingPoint(null)}
+								onPointPointerDown={(index) => setDraggingPoint(index)}
+							/>
 						</Card>
 					</section>
 				)}

@@ -8,6 +8,7 @@ import {
 	IconArrowsMoveVertical,
 	IconChevronDown,
 	IconCopy,
+	IconEaseInOutControlPoints,
 	IconEye,
 	IconEyeOff,
 	IconKeyframe,
@@ -27,6 +28,7 @@ import DropdownMenuItem from "~/components/DropdownMenu/DropdownMenuItem";
 import IconButton from "~/components/IconButton";
 import LabeledControl from "~/components/LabeledControl";
 import NumberField from "~/components/NumberField";
+import Popover from "~/components/Popover";
 import Select from "~/components/Select/Select";
 import SelectItem from "~/components/Select/SelectItem";
 import Separator from "~/components/Separator";
@@ -34,6 +36,7 @@ import TextField from "~/components/TextField";
 import { useI18n } from "~/features/i18n/useI18n";
 import type { ClipMetadata, ClipProperties } from "~/lib/clip";
 import type { Transform } from "~/lib/transform";
+import KeyframeEasingEditor from "./KeyframeEasingEditor";
 
 type Props = {
 	clip: ClipMetadata;
@@ -63,10 +66,16 @@ type Props = {
 		frame: number;
 		property: string;
 		value: number | [number, number];
+		easing?: [number, number, number, number] | null;
 	}[];
 	onKeyframeToggle: (
 		property: string,
 		value: number | [number, number],
+	) => void;
+	onKeyframeEasingChange: (
+		frame: number,
+		property: string,
+		curve: [number, number, number, number],
 	) => void;
 	onOpacityChange: (opacity: number) => void;
 	onFrameSelect: (frame: number) => void;
@@ -94,11 +103,62 @@ const ClipInspector = ({
 	currentFrame,
 	keyframes,
 	onKeyframeToggle,
+	onKeyframeEasingChange,
 	onOpacityChange,
 }: Props) => {
 	const { t } = useI18n();
 	const isLocked = clip.locked || isLayerLocked;
 	const [scaleLinked, setScaleLinked] = useState(true);
+	const keyframeControls = (
+		property: string,
+		propertyLabel: string,
+		value: number | [number, number],
+	) => {
+		const propertyKeys = keyframes
+			.filter((candidate) => candidate.property === property)
+			.sort((a, b) => a.frame - b.frame);
+		const key = propertyKeys.find(
+			(candidate) => candidate.frame === currentFrame,
+		);
+		const segmentStart = [...propertyKeys]
+			.reverse()
+			.find((candidate) => candidate.frame <= currentFrame);
+		const hasNextKey =
+			segmentStart != null &&
+			propertyKeys.some((candidate) => candidate.frame > segmentStart.frame);
+		return (
+			<div className="flex gap-1">
+				<Popover
+					content={
+						<KeyframeEasingEditor
+							value={segmentStart?.easing}
+							onChange={(curve) =>
+								segmentStart &&
+								hasNextKey &&
+								onKeyframeEasingChange(segmentStart.frame, property, curve)
+							}
+						/>
+					}
+					side="top"
+				>
+					<IconButton
+						icon={IconEaseInOutControlPoints}
+						label={t("inspector.clip.easing")}
+						disabled={isLocked || !segmentStart || !hasNextKey}
+					/>
+				</Popover>
+				<IconButton
+					icon={IconKeyframe}
+					label={t("inspector.clip.togglePropertyKeyframe", {
+						property: propertyLabel,
+					})}
+					variant={key ? "primary" : undefined}
+					disabled={isLocked}
+					onClick={() => onKeyframeToggle(property, value)}
+				/>
+			</div>
+		);
+	};
 
 	return (
 		<Card>
@@ -314,26 +374,11 @@ const ClipInspector = ({
 
 						<LabeledControl
 							label={t("inspector.clip.position")}
-							sideElement={
-								<IconButton
-									icon={IconKeyframe}
-									label={t("inspector.clip.togglePropertyKeyframe", {
-										property: t("inspector.clip.position"),
-									})}
-									variant={
-										keyframes.some(
-											(k) =>
-												k.frame === currentFrame && k.property === "position",
-										)
-											? "primary"
-											: undefined
-									}
-									disabled={isLocked}
-									onClick={() =>
-										onKeyframeToggle("position", transform.position)
-									}
-								/>
-							}
+							sideElement={keyframeControls(
+								"position",
+								t("inspector.clip.position"),
+								transform.position,
+							)}
 						>
 							<div className="grid grid-cols-2 gap-2">
 								<NumberField
@@ -372,24 +417,11 @@ const ClipInspector = ({
 						</LabeledControl>
 						<LabeledControl
 							label={t("inspector.clip.anchor")}
-							sideElement={
-								<IconButton
-									icon={IconKeyframe}
-									label={t("inspector.clip.togglePropertyKeyframe", {
-										property: t("inspector.clip.anchor"),
-									})}
-									variant={
-										keyframes.some(
-											(k) =>
-												k.frame === currentFrame && k.property === "anchor",
-										)
-											? "primary"
-											: undefined
-									}
-									disabled={isLocked}
-									onClick={() => onKeyframeToggle("anchor", transform.anchor)}
-								/>
-							}
+							sideElement={keyframeControls(
+								"anchor",
+								t("inspector.clip.anchor"),
+								transform.anchor,
+							)}
 						>
 							<div className="grid grid-cols-2 gap-2">
 								<NumberField
@@ -432,26 +464,11 @@ const ClipInspector = ({
 						</LabeledControl>
 						<LabeledControl
 							label={t("inspector.clip.rotation")}
-							sideElement={
-								<IconButton
-									icon={IconKeyframe}
-									label={t("inspector.clip.togglePropertyKeyframe", {
-										property: t("inspector.clip.rotation"),
-									})}
-									variant={
-										keyframes.some(
-											(k) =>
-												k.frame === currentFrame && k.property === "rotation",
-										)
-											? "primary"
-											: undefined
-									}
-									disabled={isLocked}
-									onClick={() =>
-										onKeyframeToggle("rotation", transform.rotation)
-									}
-								/>
-							}
+							sideElement={keyframeControls(
+								"rotation",
+								t("inspector.clip.rotation"),
+								transform.rotation,
+							)}
 						>
 							<NumberField
 								id="clipRotation"
@@ -488,22 +505,11 @@ const ClipInspector = ({
 										disabled={isLocked}
 										onClick={() => setScaleLinked(!scaleLinked)}
 									/>
-									<IconButton
-										icon={IconKeyframe}
-										label={t("inspector.clip.togglePropertyKeyframe", {
-											property: t("inspector.clip.scale"),
-										})}
-										variant={
-											keyframes.some(
-												(k) =>
-													k.frame === currentFrame && k.property === "scale",
-											)
-												? "primary"
-												: undefined
-										}
-										disabled={isLocked}
-										onClick={() => onKeyframeToggle("scale", transform.scale)}
-									/>
+									{keyframeControls(
+										"scale",
+										t("inspector.clip.scale"),
+										transform.scale,
+									)}
 								</div>
 							}
 						>
@@ -557,25 +563,11 @@ const ClipInspector = ({
 							<>
 								<LabeledControl
 									label={t("inspector.clip.opacity")}
-									sideElement={
-										<IconButton
-											icon={IconKeyframe}
-											label={t("inspector.clip.togglePropertyKeyframe", {
-												property: t("inspector.clip.opacity"),
-											})}
-											variant={
-												keyframes.some(
-													(k) =>
-														k.frame === currentFrame &&
-														k.property === "opacity",
-												)
-													? "primary"
-													: undefined
-											}
-											disabled={isLocked}
-											onClick={() => onKeyframeToggle("opacity", clip.opacity)}
-										/>
-									}
+									sideElement={keyframeControls(
+										"opacity",
+										t("inspector.clip.opacity"),
+										clip.opacity,
+									)}
 								>
 									<NumberField
 										id="clipOpacity"

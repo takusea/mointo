@@ -176,6 +176,7 @@
 	"inspector.clip.height": "高さ",
 	"inspector.clip.hide": "非表示",
 	"inspector.clip.keyframes": "キーフレーム",
+	"inspector.clip.easing": "イージング",
 	"inspector.clip.length": "長さ",
 	"inspector.clip.lock": "ロック",
 	"inspector.clip.lockAlpha": "アルファをロック",
