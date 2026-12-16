@@ -75,7 +75,7 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
 
       - working-directory: frontend
-        run: npx cf previews deploy --prebuilt --preview-name "$GITHUB_REF_NAME"
+        run: npx cf previews deploy --preview-name "$GITHUB_REF_NAME"
         if: github.ref == 'refs/heads/develop'
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
