@@ -2,7 +2,12 @@ import type { MessageKey } from "~/features/i18n/I18nContext";
 import { throwIfIoCancelled } from "~/features/io/cancellation";
 import type { CompositionSettings } from "~/features/project/type";
 
-export type ProjectExportFormat = "gif" | "apng" | "png-sequence" | "mp4" | "aup2";
+export type ProjectExportFormat =
+	| "gif"
+	| "apng"
+	| "png-sequence"
+	| "mp4"
+	| "aup2";
 
 export type ProjectFrame = {
 	index: number;

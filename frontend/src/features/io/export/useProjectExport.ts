@@ -42,7 +42,8 @@ export const useProjectExport = () => {
 		if (signal == null) return;
 		ioProgress.setProgress({
 			completed: 0,
-			total: format === "aup2" ? 1 : settings.endFrame - settings.startFrame + 1,
+			total:
+				format === "aup2" ? 1 : settings.endFrame - settings.startFrame + 1,
 		});
 		try {
 			if (format === "aup2") {

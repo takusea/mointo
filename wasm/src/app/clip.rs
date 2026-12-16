@@ -142,7 +142,10 @@ impl Clip {
                 (Some(a), Some(b)) if a.frame != b.frame => lerp(
                     scalar_value(&a.value),
                     scalar_value(&b.value),
-                    ease((frame - a.frame) as f32 / (b.frame - a.frame) as f32, a.easing),
+                    ease(
+                        (frame - a.frame) as f32 / (b.frame - a.frame) as f32,
+                        a.easing,
+                    ),
                 ),
                 (Some(key), _) | (_, Some(key)) => scalar_value(&key.value),
                 _ => base,
@@ -159,7 +162,10 @@ impl Clip {
                 (Some(a), Some(b)) if a.frame != b.frame => mix_pair(
                     pair_value(&a.value),
                     pair_value(&b.value),
-                    ease((frame - a.frame) as f32 / (b.frame - a.frame) as f32, a.easing),
+                    ease(
+                        (frame - a.frame) as f32 / (b.frame - a.frame) as f32,
+                        a.easing,
+                    ),
                 ),
                 (Some(key), _) | (_, Some(key)) => pair_value(&key.value),
                 _ => base,
@@ -182,11 +188,23 @@ fn lerp(a: f32, b: f32, t: f32) -> f32 {
 }
 
 pub fn ease(t: f32, curve: Option<[f32; 4]>) -> f32 {
-    let Some([x1, y1, x2, y2]) = curve else { return t };
+    let Some([x1, y1, x2, y2]) = curve else {
+        return t;
+    };
     let (x1, x2) = (x1.clamp(0.0, 1.0), x2.clamp(0.0, 1.0));
-    let sample = |a: f32, b: f32, u: f32| 3.0*(1.0-u)*(1.0-u)*u*a + 3.0*(1.0-u)*u*u*b + u*u*u;
-    let mut lo = 0.0; let mut hi = 1.0;
-    for _ in 0..20 { let mid = (lo + hi) * 0.5; if sample(x1, x2, mid) < t { lo = mid } else { hi = mid } }
+    let sample = |a: f32, b: f32, u: f32| {
+        3.0 * (1.0 - u) * (1.0 - u) * u * a + 3.0 * (1.0 - u) * u * u * b + u * u * u
+    };
+    let mut lo = 0.0;
+    let mut hi = 1.0;
+    for _ in 0..20 {
+        let mid = (lo + hi) * 0.5;
+        if sample(x1, x2, mid) < t {
+            lo = mid
+        } else {
+            hi = mid
+        }
+    }
     sample(y1, y2, (lo + hi) * 0.5)
 }
 

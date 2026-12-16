@@ -26,11 +26,21 @@ export type CoreSnapshot = {
 	clipTransforms: Record<string, Transform>;
 	clipKeyframes: Record<
 		string,
-		{ frame: number; property: string; value: number | [number, number]; easing?: [number, number, number, number] | null }[]
+		{
+			frame: number;
+			property: string;
+			value: number | [number, number];
+			easing?: [number, number, number, number] | null;
+		}[]
 	>;
 	clipPreviewKeyframes: Record<
 		string,
-		{ frame: number; property: string; value: number | [number, number]; easing?: [number, number, number, number] | null }[]
+		{
+			frame: number;
+			property: string;
+			value: number | [number, number];
+			easing?: [number, number, number, number] | null;
+		}[]
 	>;
 	clipPreviewOpacities: Record<string, number>;
 	layers: LayerState[];
@@ -106,7 +116,7 @@ export class CoreService {
 									frame: number;
 									property: string;
 									value: number | [number, number];
-								easing?: [number, number, number, number] | null;
+									easing?: [number, number, number, number] | null;
 									preview: boolean;
 							  }[]
 							| undefined) ?? []
@@ -122,7 +132,7 @@ export class CoreService {
 									frame: number;
 									property: string;
 									value: number | [number, number];
-								easing?: [number, number, number, number] | null;
+									easing?: [number, number, number, number] | null;
 									preview: boolean;
 							  }[]
 							| undefined) ?? []
@@ -516,8 +526,16 @@ export class CoreService {
 		);
 	}
 
-	setClipKeyframeEasing(id: string, frame: number, property: string, curve: [number, number, number, number] | null) {
-		return this.enqueue((core) => core.set_clip_keyframe_easing(id, frame, property, curve), true);
+	setClipKeyframeEasing(
+		id: string,
+		frame: number,
+		property: string,
+		curve: [number, number, number, number] | null,
+	) {
+		return this.enqueue(
+			(core) => core.set_clip_keyframe_easing(id, frame, property, curve),
+			true,
+		);
 	}
 
 	setClipPreviewKeyframe(

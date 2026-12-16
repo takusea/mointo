@@ -800,13 +800,44 @@ impl MointoCore {
         }
     }
 
-    pub fn set_clip_keyframe_easing(&mut self, clip_id_str: String, frame: u32, property: String, curve: JsValue) {
-        let Ok(id) = Uuid::parse_str(&clip_id_str) else { return; };
-        let curve: Option<[f32; 4]> = match curve.into_serde() { Ok(value) => value, Err(_) => return };
-        if curve.map(|c| c.iter().all(|v| v.is_finite())).unwrap_or(true) == false { return; }
-        if let Some(key) = self.project.as_mut().and_then(|p| p.composition_mut().find_clip(id))
-            .and_then(|clip| clip.keyframes.iter_mut().find(|key| key.frame == frame && key.property == property && !key.preview)) {
-            key.easing = curve.map(|c| [c[0].clamp(0.0,1.0), c[1].clamp(-2.0,2.0), c[2].clamp(0.0,1.0), c[3].clamp(-2.0,2.0)]);
+    pub fn set_clip_keyframe_easing(
+        &mut self,
+        clip_id_str: String,
+        frame: u32,
+        property: String,
+        curve: JsValue,
+    ) {
+        let Ok(id) = Uuid::parse_str(&clip_id_str) else {
+            return;
+        };
+        let curve: Option<[f32; 4]> = match curve.into_serde() {
+            Ok(value) => value,
+            Err(_) => return,
+        };
+        if !curve
+            .map(|c| c.iter().all(|v| v.is_finite()))
+            .unwrap_or(true)
+        {
+            return;
+        }
+        if let Some(key) = self
+            .project
+            .as_mut()
+            .and_then(|p| p.composition_mut().find_clip(id))
+            .and_then(|clip| {
+                clip.keyframes
+                    .iter_mut()
+                    .find(|key| key.frame == frame && key.property == property && !key.preview)
+            })
+        {
+            key.easing = curve.map(|c| {
+                [
+                    c[0].clamp(0.0, 1.0),
+                    c[1].clamp(-2.0, 2.0),
+                    c[2].clamp(0.0, 1.0),
+                    c[3].clamp(-2.0, 2.0),
+                ]
+            });
         }
     }
 

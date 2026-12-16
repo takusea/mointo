@@ -28,7 +28,9 @@ impl MointoCore {
         let settings = &composition.settings;
         let mut archive = ZipWriter::new(Cursor::new(Vec::new()));
         let options = SimpleFileOptions::default();
-        archive.add_directory("assets/", options).map_err(js_error)?;
+        archive
+            .add_directory("assets/", options)
+            .map_err(js_error)?;
         let mut written_assets = HashSet::new();
         let mut manifest = format!(
             "[project]\r\nfile=project.aup2\r\ndisplay.scene=0\r\n\r\n[scene.0]\r\nscene=0\r\nname=Root\r\nvideo.width={}\r\nvideo.height={}\r\nvideo.rate={}\r\nvideo.scale=1\r\naudio.rate=48000\r\ncursor.frame={}\r\ndisplay.frame={}\r\ndisplay.layer=0\r\ndisplay.zoom=10000\r\ndisplay.order=0\r\ndisplay.camera=\r\n",
@@ -39,17 +41,31 @@ impl MointoCore {
             if matches!(&clip.content, crate::app::clip::ClipContent::Group { .. }) {
                 continue;
             }
-            let layer = composition.layers.iter().position(|item| item.id == clip.metadata.layer_id).unwrap_or(0);
-            let end = clip.metadata.start.saturating_add(clip.metadata.duration.saturating_sub(1));
+            let layer = composition
+                .layers
+                .iter()
+                .position(|item| item.id == clip.metadata.layer_id)
+                .unwrap_or(0);
+            let end = clip
+                .metadata
+                .start
+                .saturating_add(clip.metadata.duration.saturating_sub(1));
             let object_name = aup2_object_name(&clip.metadata.name);
             match &clip.content {
                 crate::app::clip::ClipContent::Group { .. } => unreachable!(),
                 crate::app::clip::ClipContent::Image { asset_id, .. } => {
-                    let asset = composition.assets.get(asset_id).ok_or_else(|| js_error(format!("Clip references missing asset {asset_id}")))?;
-                    let Asset::Image(image) = asset else { return Err(js_error("Image clip references non-image asset")); };
+                    let asset = composition.assets.get(asset_id).ok_or_else(|| {
+                        js_error(format!("Clip references missing asset {asset_id}"))
+                    })?;
+                    let Asset::Image(image) = asset else {
+                        return Err(js_error("Image clip references non-image asset"));
+                    };
                     if written_assets.insert(*asset_id) {
-                        archive.start_file(format!("assets/{asset_id}.png"), options).map_err(js_error)?;
-                        let mut encoder = png::Encoder::new(&mut archive, image.width, image.height);
+                        archive
+                            .start_file(format!("assets/{asset_id}.png"), options)
+                            .map_err(js_error)?;
+                        let mut encoder =
+                            png::Encoder::new(&mut archive, image.width, image.height);
                         encoder.set_color(png::ColorType::Rgba);
                         encoder.set_depth(png::BitDepth::Eight);
                         let mut writer = encoder.write_header().map_err(js_error)?;
@@ -73,7 +89,8 @@ impl MointoCore {
                     segment_starts.sort_unstable();
                     segment_starts.dedup();
 
-                    for (segment_index, segment_start) in segment_starts.iter().copied().enumerate() {
+                    for (segment_index, segment_start) in segment_starts.iter().copied().enumerate()
+                    {
                         let segment_end = segment_starts
                             .get(segment_index + 1)
                             .map_or(end, |next| next.saturating_sub(1));
@@ -82,24 +99,89 @@ impl MointoCore {
                         } else {
                             vec![segment_start, segment_end]
                         };
-                        let frame_list = frames.iter().map(u32::to_string).collect::<Vec<_>>().join(",");
+                        let frame_list = frames
+                            .iter()
+                            .map(u32::to_string)
+                            .collect::<Vec<_>>()
+                            .join(",");
                         let index = object_index;
                         object_index += 1;
                         manifest.push_str(&format!(
                             "\r\n[{index}]\r\nlayer={layer}\r\nframe={frame_list}\r\nname={object_name}\r\n",
                         ));
-                        let position_easing = aup2_easing_for_interval(clip, "position", segment_start, segment_end);
-                        let rotation_easing = aup2_easing_for_interval(clip, "rotation", segment_start, segment_end);
-                        let scale_easing = aup2_easing_for_interval(clip, "scale", segment_start, segment_end);
-                        let anchor_easing = aup2_easing_for_interval(clip, "anchor", segment_start, segment_end);
-                        let opacity_easing = aup2_easing_for_interval(clip, "opacity", segment_start, segment_end);
-                        let x_value = aup2_scalar_parameter(clip, "position", &frames, 0, settings.width, settings.height, position_easing);
-                        let y_value = aup2_scalar_parameter(clip, "position", &frames, 1, settings.width, settings.height, position_easing);
-                        let rotation_value = aup2_scalar_parameter(clip, "rotation", &frames, 0, settings.width, settings.height, rotation_easing);
-                        let anchor_x = aup2_scalar_parameter(clip, "anchor", &frames, 0, settings.width, settings.height, anchor_easing);
-                        let anchor_y = aup2_scalar_parameter(clip, "anchor", &frames, 1, settings.width, settings.height, anchor_easing);
-                        let scale_x = aup2_scalar_parameter(clip, "scale", &frames, 0, settings.width, settings.height, scale_easing);
-                        let scale_y = aup2_scalar_parameter(clip, "scale", &frames, 1, settings.width, settings.height, scale_easing);
+                        let position_easing =
+                            aup2_easing_for_interval(clip, "position", segment_start, segment_end);
+                        let rotation_easing =
+                            aup2_easing_for_interval(clip, "rotation", segment_start, segment_end);
+                        let scale_easing =
+                            aup2_easing_for_interval(clip, "scale", segment_start, segment_end);
+                        let anchor_easing =
+                            aup2_easing_for_interval(clip, "anchor", segment_start, segment_end);
+                        let opacity_easing =
+                            aup2_easing_for_interval(clip, "opacity", segment_start, segment_end);
+                        let x_value = aup2_scalar_parameter(
+                            clip,
+                            "position",
+                            &frames,
+                            0,
+                            settings.width,
+                            settings.height,
+                            position_easing,
+                        );
+                        let y_value = aup2_scalar_parameter(
+                            clip,
+                            "position",
+                            &frames,
+                            1,
+                            settings.width,
+                            settings.height,
+                            position_easing,
+                        );
+                        let rotation_value = aup2_scalar_parameter(
+                            clip,
+                            "rotation",
+                            &frames,
+                            0,
+                            settings.width,
+                            settings.height,
+                            rotation_easing,
+                        );
+                        let anchor_x = aup2_scalar_parameter(
+                            clip,
+                            "anchor",
+                            &frames,
+                            0,
+                            settings.width,
+                            settings.height,
+                            anchor_easing,
+                        );
+                        let anchor_y = aup2_scalar_parameter(
+                            clip,
+                            "anchor",
+                            &frames,
+                            1,
+                            settings.width,
+                            settings.height,
+                            anchor_easing,
+                        );
+                        let scale_x = aup2_scalar_parameter(
+                            clip,
+                            "scale",
+                            &frames,
+                            0,
+                            settings.width,
+                            settings.height,
+                            scale_easing,
+                        );
+                        let scale_y = aup2_scalar_parameter(
+                            clip,
+                            "scale",
+                            &frames,
+                            1,
+                            settings.width,
+                            settings.height,
+                            scale_easing,
+                        );
                         let rotate_x = aup2_flip_parameter(clip, &frames, 1, scale_easing);
                         let rotate_y = aup2_flip_parameter(clip, &frames, 0, scale_easing);
                         let opacity_value = aup2_opacity_parameter(clip, &frames, opacity_easing);
@@ -108,27 +190,41 @@ impl MointoCore {
                         ));
                     }
                 }
-                crate::app::clip::ClipContent::Audio { asset_id, start_frame } => {
+                crate::app::clip::ClipContent::Audio {
+                    asset_id,
+                    start_frame,
+                } => {
                     let index = object_index;
                     object_index += 1;
                     let frame_list = format!("{},{}", clip.metadata.start, end);
                     manifest.push_str(&format!(
                         "\r\n[{index}]\r\nlayer={layer}\r\nframe={frame_list}\r\nname={object_name}\r\n",
                     ));
-                    let asset = composition.assets.get(asset_id).ok_or_else(|| js_error(format!("Clip references missing asset {asset_id}")))?;
-                    let Asset::Audio(data) = asset else { return Err(js_error("Audio clip references non-audio asset")); };
-                    if data.is_empty() { return Err(js_error(format!("Audio asset {asset_id} is empty"))); }
+                    let asset = composition.assets.get(asset_id).ok_or_else(|| {
+                        js_error(format!("Clip references missing asset {asset_id}"))
+                    })?;
+                    let Asset::Audio(data) = asset else {
+                        return Err(js_error("Audio clip references non-audio asset"));
+                    };
+                    if data.is_empty() {
+                        return Err(js_error(format!("Audio asset {asset_id} is empty")));
+                    }
                     if written_assets.insert(*asset_id) {
-                        archive.start_file(format!("assets/{asset_id}.wav"), options).map_err(js_error)?;
+                        archive
+                            .start_file(format!("assets/{asset_id}.wav"), options)
+                            .map_err(js_error)?;
                         archive.write_all(data).map_err(js_error)?;
                     }
                     let source_start = *start_frame as f64 / settings.frame_rate as f64;
-                    let source_end = source_start + clip.metadata.duration as f64 / settings.frame_rate as f64;
+                    let source_end =
+                        source_start + clip.metadata.duration as f64 / settings.frame_rate as f64;
                     manifest.push_str(&format!("[{index}.0]\r\neffect.name=音声ファイル\r\n再生位置={source_start:.3},{source_end:.3},再生範囲,0\r\n再生速度=100.00\r\nファイル=assets/{asset_id}.wav\r\nループ再生=0\r\n\r\n[{index}.1]\r\neffect.name=音声再生\r\n音量=100.00\r\n左右=0.00\r\n"));
                 }
             }
         }
-        archive.start_file("project.aup2", options).map_err(js_error)?;
+        archive
+            .start_file("project.aup2", options)
+            .map_err(js_error)?;
         archive.write_all(manifest.as_bytes()).map_err(js_error)?;
         Ok(archive.finish().map_err(js_error)?.into_inner())
     }
@@ -476,7 +572,10 @@ impl MointoCore {
 }
 
 fn aup2_property_is_animated(clip: &crate::app::clip::Clip, property: &str) -> bool {
-    let end = clip.metadata.start.saturating_add(clip.metadata.duration.saturating_sub(1));
+    let end = clip
+        .metadata
+        .start
+        .saturating_add(clip.metadata.duration.saturating_sub(1));
     clip.keyframes.iter().any(|key| {
         key.property == property
             && !key.preview
@@ -507,7 +606,10 @@ fn aup2_scalar_at(clip: &crate::app::clip::Clip, property: &str, frame: u32) -> 
     let after = keys.iter().find(|key| key.frame >= frame).copied();
     let result = match (before, after) {
         (Some(a), Some(b)) if a.frame != b.frame => {
-            let t = crate::app::clip::ease((frame - a.frame) as f32 / (b.frame - a.frame) as f32, a.easing);
+            let t = crate::app::clip::ease(
+                (frame - a.frame) as f32 / (b.frame - a.frame) as f32,
+                a.easing,
+            );
             value(a) + (value(b) - value(a)) * t
         }
         (Some(key), _) | (_, Some(key)) => value(key),
@@ -543,7 +645,10 @@ fn aup2_pair_at(clip: &crate::app::clip::Clip, property: &str, frame: u32) -> (f
     let after = keys.iter().find(|key| key.frame >= frame).copied();
     match (before, after) {
         (Some(a), Some(b)) if a.frame != b.frame => {
-            let t = crate::app::clip::ease((frame - a.frame) as f32 / (b.frame - a.frame) as f32, a.easing);
+            let t = crate::app::clip::ease(
+                (frame - a.frame) as f32 / (b.frame - a.frame) as f32,
+                a.easing,
+            );
             let (ax, ay) = value(a);
             let (bx, by) = value(b);
             (ax + (bx - ax) * t, ay + (by - ay) * t)
@@ -702,11 +807,7 @@ fn aup2_scalar_parameter(
             match property {
                 "scale" => value.abs() * 100.0,
                 "anchor" => {
-                    let dimension = (if axis == 0 {
-                        width
-                    } else {
-                        height
-                    }) as f32;
+                    let dimension = (if axis == 0 { width } else { height }) as f32;
                     (value - 0.5) * dimension
                 }
                 _ => value,
@@ -726,7 +827,11 @@ fn aup2_flip_parameter(
     aup2_parameter(clip, "scale", frames, easing, |frame| {
         let scale = aup2_pair_at(clip, "scale", frame);
         let value = if axis == 0 { scale.0 } else { scale.1 };
-        if value < 0.0 { 180.0 } else { 0.0 }
+        if value < 0.0 {
+            180.0
+        } else {
+            0.0
+        }
     })
 }
 
@@ -742,7 +847,13 @@ fn aup2_opacity_parameter(
 
 fn aup2_object_name(name: &str) -> String {
     name.chars()
-        .map(|character| if character.is_control() { ' ' } else { character })
+        .map(|character| {
+            if character.is_control() {
+                ' '
+            } else {
+                character
+            }
+        })
         .collect::<String>()
         .trim()
         .to_string()

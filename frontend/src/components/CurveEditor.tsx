@@ -45,24 +45,19 @@ const CurveEditor = ({
 			strokeOpacity=".25"
 			strokeDasharray="3 3"
 		/>
-		{guideLines.map(([[x1, y1], [x2, y2]], index) => (
+		{guideLines.map(([[x1, y1], [x2, y2]]) => (
 			<path
-				key={`guide-${index}`}
+				key={`guide-${x1}-${y1}-${x2}-${y2}`}
 				d={`M ${x1 * size} ${(1 - y1) * size} L ${x2 * size} ${(1 - y2) * size}`}
 				fill="none"
 				stroke="currentColor"
 				strokeOpacity=".4"
 			/>
 		))}
-		<path
-			d={path}
-			fill="none"
-			stroke="currentColor"
-			strokeWidth="2"
-		/>
+		<path d={path} fill="none" stroke="currentColor" strokeWidth="2" />
 		{points.map(([x, y], index) => (
 			<circle
-				key={index}
+				key={`${x}-${y}`}
 				cx={x * size}
 				cy={(1 - y) * size}
 				r="6"
